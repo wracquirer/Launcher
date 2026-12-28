@@ -1,49 +1,4 @@
 
-/*
- * ============================================================
- * ESP32-S3 N16R8
- * ST7789 2.8" TFT + XPT2046 Resistive Touch
- * BMorcelli Launcher - Custom Board Interface
- * ============================================================
- *
- * MCU:
- *   ESP32-S3
- *   16MB Flash
- *   8MB PSRAM
- *
- * DISPLAY:
- *   Controller : ST7789
- *   Resolution : 240 x 320
- *   SPI        : Shared SPI
- *
- * TOUCH:
- *   Controller : XPT2046
- *   Interface  : SPI
- *
- * SPI BUS:
- *   SCK  = GPIO12
- *   MOSI = GPIO11
- *   MISO = GPIO13
- *
- * TFT:
- *   CS   = GPIO14
- *   DC   = GPIO8
- *   RST  = GPIO6
- *   BL   = GPIO15
- *
- * TOUCH:
- *   CS   = GPIO10
- *   IRQ  = GPIO5
- *
- * SD CARD:
- *   CS   = GPIO9
- *
- * ============================================================
- */
-
-#include <Arduino.h>
-#include <SPI.h>
-
 #include "hal/bright/bright.h"
 #include "hal/device.h"
 #include "hal/inputs/touch.h"
@@ -51,73 +6,21 @@
 #include "idf/launcher_platform.h"
 #include "powerSave.h"
 
+#include <Arduino.h>
 #include <interface.h>
 
-
 // ============================================================
-// HARDWARE PIN DEFINITIONS
-// ============================================================
-
-#ifndef TFT_BL
-#define TFT_BL 15
-#endif
-
-#ifndef CYD28_TouchR_CS
-#define CYD28_TouchR_CS 10
-#endif
-
-#ifndef CYD28_TouchR_IRQ
-#define CYD28_TouchR_IRQ 5
-#endif
-
-#ifndef TFT_SCLK
-#define TFT_SCLK 12
-#endif
-
-#ifndef TFT_MOSI
-#define TFT_MOSI 11
-#endif
-
-#ifndef TFT_MISO
-#define TFT_MISO 13
-#endif
-
-#ifndef SDCARD_CS
-#define SDCARD_CS 9
-#endif
-
-
-// ============================================================
-// DISPLAY CONFIGURATION
+// ESP32-S3 N16R8
+// ST7789 240x320
+// XPT2046 Resistive Touch
 // ============================================================
 
-#define DISPLAY_WIDTH  240
-#define DISPLAY_HEIGHT 320
-
-#define BACKLIGHT_PIN TFT_BL
-
-
-// ============================================================
-// TOUCH CONFIGURATION
-// ============================================================
-
+// Touch configuration
 static DeviceTouch touchCfg() {
 
     DeviceTouch cfg;
 
-    /*
-     * Rotation mapping:
-     *
-     *             0     1     2     3
-     *
-     * SwapXY:    true  false true  false
-     * MirrorX:   true  false false true
-     * MirrorY:   false false true  true
-     *
-     * These are initial orientation values.
-     * Touch calibration may be needed.
-     */
-
+    // Rotation: 0, 1, 2, 3
     bool swapXY[4] = {
         true,
         false,
@@ -140,121 +43,59 @@ static DeviceTouch touchCfg() {
     };
 
     for (int i = 0; i < 4; i++) {
-
         cfg.SwapXY[i] = swapXY[i];
-
         cfg.MirrorX[i] = mirrorX[i];
-
         cfg.MirrorY[i] = mirrorY[i];
-
     }
 
     return cfg;
 }
 
-
 // ============================================================
-// GPIO SETUP
+// GPIO INITIALIZATION
 // ============================================================
 
 void _setup_gpio() {
 
-    // Touch CS: inactive HIGH
+    // Display CS
+    launcherGpioOutput(TFT_CS);
+    launcherGpioWrite(TFT_CS, HIGH);
 
-    launcherGpioOutput(CYD28_TouchR_CS);
+    // Touch CS
+    launcherGpioOutput(TOUCH_CS);
+    launcherGpioWrite(TOUCH_CS, HIGH);
 
-    launcherGpioWrite(
-        CYD28_TouchR_CS,
-        HIGH
-    );
-
-    // SD CS: inactive HIGH
-
+    // SD Card CS
     launcherGpioOutput(SDCARD_CS);
-
-    launcherGpioWrite(
-        SDCARD_CS,
-        HIGH
-    );
-
-    // Display backlight
-
-    launcherGpioOutput(BACKLIGHT_PIN);
-
-    // Display backlight initially ON
-
-    launcherGpioWrite(
-        BACKLIGHT_PIN,
-        HIGH
-    );
-
-    // Default display rotation
-
-    rotation = 1;
-
+    launcherGpioWrite(SDCARD_CS, HIGH);
 }
 
-
 // ============================================================
-// POST SETUP GPIO
+// POST GPIO INITIALIZATION
 // ============================================================
 
 void _post_setup_gpio() {
 
-    /*
-     * Initialize shared SPI bus.
-     *
-     * SPI.begin(SCK, MISO, MOSI)
-     *
-     * TFT and XPT2046 share:
-     *   SCK  = 12
-     *   MISO = 13
-     *   MOSI = 11
-     *
-     * Separate CS pins are used.
-     */
-
-    SPI.begin(
-        TFT_SCLK,
-        TFT_MISO,
-        TFT_MOSI
-    );
-
-
-    // Initialize XPT2046 Touch
-
+    // Initialize XPT2046
     if (!hal_touch_init(touchCfg())) {
 
-        launcherConsolePrintf(
-            "%s\n",
-            String("XPT2046 Touch initialization failed!").c_str()
+        launcherConsolePrintln(
+            "XPT2046 Touch initialization failed!"
         );
-
-        log_i("XPT2046 Touch initialization failed!");
 
     } else {
 
-        launcherConsolePrintf(
-            "%s\n",
-            String("XPT2046 Touch initialized successfully!").c_str()
+        launcherConsolePrintln(
+            "XPT2046 Touch initialized successfully."
         );
-
-        log_i("XPT2046 Touch initialized successfully!");
-
     }
 
+    // Initialize TFT backlight
+    hal_bright_attach(TFT_BL);
 
-    // Initialize TFT Backlight PWM
-
-    hal_bright_attach(BACKLIGHT_PIN);
-
-    hal_bright_set(
-        BACKLIGHT_PIN,
-        bright
-    );
-
+    // Set current brightness
+    hal_bright_set(TFT_BL, bright);
 }
-
 
 // ============================================================
 // BRIGHTNESS CONTROL
@@ -262,80 +103,34 @@ void _post_setup_gpio() {
 
 void _setBrightness(uint8_t brightval) {
 
-    hal_bright_set(
-        BACKLIGHT_PIN,
-        brightval
-    );
-
+    hal_bright_set(TFT_BL, brightval);
 }
 
-
 // ============================================================
-// INPUT HANDLER
+// TOUCH INPUT HANDLER
 // ============================================================
 
 void InputHandler(void) {
 
-    static unsigned long lastTouchRead = 0;
+    static unsigned long tm = 0;
 
-    unsigned long currentTime = launcherMillis();
-
-    /*
-     * Read touch every 200 milliseconds.
-     * LongPress allows an additional read.
-     */
-
-    if (
-        currentTime - lastTouchRead > 200 ||
-        LongPress
-    ) {
+    if (launcherMillis() - tm > 200 || LongPress) {
 
         LTouchPoint t;
 
+        checkPowerSaveTime();
+
         if (hal_touch_read(touchCfg(), t)) {
 
-            lastTouchRead = currentTime;
-
-            /*
-             * Apply touch position and update
-             * Launcher input state.
-             */
+            tm = launcherMillis();
 
             if (!hal_touch_apply(t)) {
-
                 return;
-
             }
 
         } else {
 
             touchPoint.pressed = false;
-
         }
-
     }
-
 }
-
-
-// ============================================================
-// REBOOT HANDLER
-// ============================================================
-
-void checkReboot() {
-
-    // No dedicated reboot button configured.
-
-}
-
-
-// ============================================================
-// POWER OFF
-// ============================================================
-
-// No dedicated power management IC.
-// Keep this function controlled by the
-// Launcher power management implementation.
-
-
-
