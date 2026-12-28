@@ -1,13 +1,14 @@
 
+#include "core/powerSave.h"
+#include <interface.h>
+
 #include "hal/bright/bright.h"
 #include "hal/device.h"
 #include "hal/inputs/touch.h"
 
 #include "idf/launcher_platform.h"
-#include "powerSave.h"
 
 #include <Arduino.h>
-#include <interface.h>
 
 // ============================================================
 // ESP32-S3 N16R8
@@ -15,31 +16,32 @@
 // XPT2046 Resistive Touch
 // ============================================================
 
-// Touch configuration
+// XPT2046 pins are configured through platformio.ini:
+// CYD28_TouchR_CLK
+// CYD28_TouchR_MOSI
+// CYD28_TouchR_MISO
+// CYD28_TouchR_CS
+// CYD28_TouchR_IRQ
+
+// ============================================================
+// TOUCH CONFIGURATION
+// ============================================================
+
 static DeviceTouch touchCfg() {
 
     DeviceTouch cfg;
 
     // Rotation: 0, 1, 2, 3
-    bool swapXY[4] = {
-        true,
-        false,
-        true,
-        false
+    const bool swapXY[4] = {
+        true, false, true, false
     };
 
-    bool mirrorX[4] = {
-        true,
-        false,
-        false,
-        true
+    const bool mirrorX[4] = {
+        true, false, false, true
     };
 
-    bool mirrorY[4] = {
-        false,
-        false,
-        true,
-        true
+    const bool mirrorY[4] = {
+        false, false, true, true
     };
 
     for (int i = 0; i < 4; i++) {
@@ -52,53 +54,62 @@ static DeviceTouch touchCfg() {
 }
 
 // ============================================================
-// GPIO INITIALIZATION
+// GPIO SETUP
 // ============================================================
 
 void _setup_gpio() {
 
-    // Display CS
-    launcherGpioOutput(TFT_CS);
-    launcherGpioWrite(TFT_CS, HIGH);
+    // XPT2046 Chip Select
+    pinMode(CYD28_TouchR_CS, OUTPUT);
+    digitalWrite(CYD28_TouchR_CS, HIGH);
 
-    // Touch CS
-    launcherGpioOutput(TOUCH_CS);
-    launcherGpioWrite(TOUCH_CS, HIGH);
+    // Display Chip Select
+    pinMode(TFT_CS, OUTPUT);
+    digitalWrite(TFT_CS, HIGH);
 
-    // SD Card CS
-    launcherGpioOutput(SDCARD_CS);
-    launcherGpioWrite(SDCARD_CS, HIGH);
+    // SD Card Chip Select
+    pinMode(SDCARD_CS, OUTPUT);
+    digitalWrite(SDCARD_CS, HIGH);
 }
 
 // ============================================================
-// POST GPIO INITIALIZATION
+// POST GPIO SETUP
 // ============================================================
 
 void _post_setup_gpio() {
 
-    // Initialize XPT2046
-    if (!hal_touch_init(touchCfg())) {
+    // Initialize XPT2046.
+    // true = Touch uses the display's shared SPI bus.
 
-        launcherConsolePrintln(
-            "XPT2046 Touch initialization failed!"
+    if (!hal_touch_init(touchCfg(), 0, true)) {
+
+        launcherConsolePrintf(
+            "XPT2046 Touch IC not started\n"
         );
 
     } else {
 
-        launcherConsolePrintln(
-            "XPT2046 Touch initialized successfully."
+        launcherConsolePrintf(
+            "XPT2046 Touch IC started\n"
         );
     }
 
-    // Initialize TFT backlight
-    hal_bright_attach(TFT_BL);
+    // Initialize display backlight.
+    // Called after TFT initialization.
 
-    // Set current brightness
+    hal_bright_attach(TFT_BL);
     hal_bright_set(TFT_BL, bright);
 }
 
 // ============================================================
-// BRIGHTNESS CONTROL
+// LATE GPIO SETUP
+// ============================================================
+
+void _late_setup_gpio() {
+}
+
+// ============================================================
+// BRIGHTNESS
 // ============================================================
 
 void _setBrightness(uint8_t brightval) {
@@ -107,30 +118,48 @@ void _setBrightness(uint8_t brightval) {
 }
 
 // ============================================================
-// TOUCH INPUT HANDLER
+// INPUT HANDLER
+// REQUIRED BY LAUNCHER
 // ============================================================
 
 void InputHandler(void) {
 
-    static unsigned long tm = 0;
+    static unsigned long lastTouchRead = 0;
 
-    if (launcherMillis() - tm > 200 || LongPress) {
+    // Touch SPI reading is relatively slow.
+    // Normal polling: 200ms.
+    // LongPress: allow continuous touch reading.
 
-        LTouchPoint t;
+    if (millis() - lastTouchRead > 200 || LongPress) {
 
-        checkPowerSaveTime();
+        BruceTouchPoint t;
 
         if (hal_touch_read(touchCfg(), t)) {
 
-            tm = launcherMillis();
+            lastTouchRead = millis();
 
-            if (!hal_touch_apply(t)) {
-                return;
-            }
+            // Publish touch point to Launcher.
+            // This also handles screen wake-up.
 
-        } else {
-
-            touchPoint.pressed = false;
+            hal_touch_apply(t);
         }
     }
+}
+
+// ============================================================
+// POWER OFF
+// ============================================================
+
+void powerOff() {
+
+    hal_bright_set(TFT_BL, 0);
+
+    esp_deep_sleep_start();
+}
+
+// ============================================================
+// REBOOT
+// ============================================================
+
+void checkReboot() {
 }
